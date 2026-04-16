@@ -1,12 +1,10 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
 android {
     namespace = "ni.edu.uam.ex_primerparcial"
-    // Updated to 36 as requested and since it's what you have installed
     compileSdk = 36
 
     defaultConfig {
@@ -29,13 +27,18 @@ android {
         }
     }
     compileOptions {
-        // Matching the JVM target to 21 to solve the inconsistency error
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
-    kotlinOptions {
-        jvmTarget = "21"
+    
+    // Modern way to configure Kotlin options for AGP 9.x
+    @Suppress("UnstableApiUsage")
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+        }
     }
+
     buildFeatures {
         compose = true
     }
