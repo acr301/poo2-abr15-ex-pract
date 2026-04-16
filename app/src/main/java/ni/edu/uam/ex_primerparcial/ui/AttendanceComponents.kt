@@ -3,10 +3,7 @@ package ni.edu.uam.ex_primerparcial.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -22,7 +19,7 @@ import java.util.*
 @Composable
 fun StudentCard(
     attendance: StudentAttendance,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
@@ -49,20 +46,31 @@ fun StudentCard(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = formattedDate,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "CIF: ${attendance.cif}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary
                 )
+                
+                if (attendance.status != AttendanceStatus.PENDIENTE) {
+                    Text(
+                        text = "Actualizado: $formattedDate",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                
                 Spacer(modifier = Modifier.height(8.dp))
                 StatusChip(status = attendance.status)
             }
 
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Eliminar registro",
-                    tint = MaterialTheme.colorScheme.error
-                )
+            if (onDelete != null) {
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Eliminar registro",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
     }
@@ -71,6 +79,11 @@ fun StudentCard(
 @Composable
 fun StatusChip(status: AttendanceStatus) {
     val (containerColor, contentColor, icon) = when (status) {
+        AttendanceStatus.PENDIENTE -> Triple(
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            Icons.Default.HelpOutline
+        )
         AttendanceStatus.PRESENTE -> Triple(
             Color(0xFFC8E6C9), // Light Green
             Color(0xFF2E7D32), // Dark Green
@@ -118,13 +131,14 @@ fun StatusSelector(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        AttendanceStatus.entries.forEach { status ->
+        AttendanceStatus.entries.filter { it != AttendanceStatus.PENDIENTE }.forEach { status ->
             val isSelected = status == selectedStatus
             
             val color = when (status) {
                 AttendanceStatus.PRESENTE -> Color(0xFF2E7D32)
                 AttendanceStatus.AUSENTE -> MaterialTheme.colorScheme.error
                 AttendanceStatus.TARDE -> Color(0xFFEF6C00)
+                else -> Color.Gray
             }
 
             FilterChip(

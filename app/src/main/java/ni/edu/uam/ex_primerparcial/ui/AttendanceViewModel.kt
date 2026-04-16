@@ -27,26 +27,64 @@ class AttendanceViewModel : ViewModel() {
         _attendanceList.addAll(AttendanceMockData.students)
     }
 
-    fun registerAttendance(name: String, status: AttendanceStatus) {
-        if (name.isBlank()) return
+    fun registerAttendance(input: String, status: AttendanceStatus, isCifMode: Boolean) {
+        if (input.isBlank()) return
 
-        val newAttendance = StudentAttendance(
-            studentName = name,
-            status = status
-        )
+        // Basic validation: If CIF mode, input should be digits.
+        val isInputDigitsOnly = input.all { it.isDigit() }
         
-        // Agregar al inicio de la lista
-        _attendanceList.add(0, newAttendance)
+        // Try to find an existing student by CIF or name
+        val existingIndex = if (isCifMode || (isInputDigitsOnly && input.length == 8)) {
+            _attendanceList.indexOfFirst { it.cif == input }
+        } else {
+            _attendanceList.indexOfFirst { it.studentName.equals(input, ignoreCase = true) }
+        }
 
-        // Mostrar mensaje de confirmación
-        viewModelScope.launch {
-            _snackbarMessage.value = "✅ Asistencia registrada para $name como ${status.displayName}"
-            delay(3000)
-            _snackbarMessage.value = null
+        if (existingIndex != -1) {
+            val existing = _attendanceList[existingIndex]
+            
+            // Check if status is the same
+            if (existing.status == status) {
+                viewModelScope.launch {
+                    _snackbarMessage.value = "ℹ️ ${existing.studentName} ya está marcado como ${status.displayName}"
+                    delay(3000)
+                    _snackbarMessage.value = null
+                }
+                return
+            }
+
+            // Update existing entry (replace it)
+            _attendanceList[existingIndex] = existing.copy(
+                status = status,
+                registrationDate = System.currentTimeMillis()
+            )
+            
+            // Move it to the top of the list to show recent activity
+            val updated = _attendanceList.removeAt(existingIndex)
+            _attendanceList.add(0, updated)
+
+            // Mostrar mensaje de confirmación
+            viewModelScope.launch {
+                _snackbarMessage.value = "✅ Asistencia actualizada para ${existing.studentName} como ${status.displayName}"
+                delay(3000)
+                _snackbarMessage.value = null
+            }
+        } else {
+            // Student not found - show error because we are not allowing adding new students
+            viewModelScope.launch {
+                _snackbarMessage.value = "❌ No se encontró ningún estudiante con ese ${if (isCifMode) "CIF" else "nombre"}"
+                delay(3000)
+                _snackbarMessage.value = null
+            }
         }
     }
 
-    fun removeAttendance(attendance: StudentAttendance) {
-        _attendanceList.remove(attendance)
+    // removeAttendance is removed as per requirements
+
+    fun getSuggestions(query: String): List<StudentAttendance> {
+        if (query.isBlank()) return emptyList()
+        return _attendanceList.filter { 
+            it.studentName.contains(query, ignoreCase = true) || it.cif.contains(query)
+        }.distinctBy { it.cif }.take(5)
     }
 }

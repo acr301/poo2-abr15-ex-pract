@@ -7,14 +7,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ni.edu.uam.ex_primerparcial.model.AttendanceStatus
 
@@ -23,11 +23,27 @@ import ni.edu.uam.ex_primerparcial.model.AttendanceStatus
 fun AttendanceScreen(
     viewModel: AttendanceViewModel = viewModel()
 ) {
-    var studentName by remember { mutableStateOf("") }
-    var selectedStatus by remember { mutableStateOf(AttendanceStatus.PRESENTE) }
+    var studentInput by remember { mutableStateOf("") }
+    var selectedStatus by remember { mutableStateOf<AttendanceStatus?>(null) }
+    var isCifMode by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(false) }
     
     val attendanceList = viewModel.attendanceList
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
+    val suggestions = viewModel.getSuggestions(studentInput)
+
+    LaunchedEffect(studentInput, isCifMode) {
+        val existing = if (isCifMode) {
+            attendanceList.find { it.cif == studentInput }
+        } else {
+            attendanceList.find { it.studentName.equals(studentInput, ignoreCase = true) }
+        }
+        if (existing != null) {
+            selectedStatus = if (existing.status == AttendanceStatus.PENDIENTE) AttendanceStatus.PRESENTE else existing.status
+        } else if (selectedStatus == null) {
+            selectedStatus = AttendanceStatus.PRESENTE
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -55,51 +71,142 @@ fun AttendanceScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "Registrar Estudiante",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    OutlinedTextField(
-                        value = studentName,
-                        onValueChange = { studentName = it },
-                        label = { Text("Nombre del estudiante") },
-                        placeholder = { Text("Ej: María González") },
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
-                        singleLine = true
-                    )
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Actualizar Asistencia",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        
+                        FilterChip(
+                            selected = isCifMode,
+                            onClick = { 
+                                isCifMode = !isCifMode 
+                                studentInput = ""
+                                selectedStatus = AttendanceStatus.PRESENTE
+                            },
+                            label = { Text(if (isCifMode) "Modo CIF" else "Modo Nombre") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (isCifMode) Icons.Default.Badge else Icons.Default.Person,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        )
+                    }
+
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = studentInput,
+                            onValueChange = { 
+                                studentInput = it
+                                expanded = it.isNotBlank() && suggestions.isNotEmpty()
+                            },
+                            label = { Text(if (isCifMode) "Buscar por CIF" else "Buscar por Nombre") },
+                            placeholder = { Text(if (isCifMode) "Ej: 12345678" else "Ej: María González") },
+                            modifier = Modifier.fillMaxWidth(),
+                            leadingIcon = { 
+                                Icon(
+                                    if (isCifMode) Icons.Default.Badge else Icons.Default.Person, 
+                                    contentDescription = null
+                                ) 
+                            },
+                            trailingIcon = {
+                                if (studentInput.isNotBlank()) {
+                                    IconButton(onClick = { studentInput = ""; selectedStatus = AttendanceStatus.PRESENTE }) {
+                                        Icon(Icons.Default.Clear, contentDescription = "Limpiar")
+                                    }
+                                }
+                            },
+                            singleLine = true
+                        )
+
+                        DropdownMenu(
+                            expanded = expanded,
+                            onDismissRequest = { expanded = false },
+                            modifier = Modifier.fillMaxWidth(0.9f),
+                            properties = PopupProperties(focusable = false)
+                        ) {
+                            suggestions.forEach { suggestion ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(suggestion.studentName, fontWeight = FontWeight.Bold)
+                                            Text("CIF: ${suggestion.cif} • ${suggestion.status.displayName}", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    },
+                                    onClick = {
+                                        studentInput = if (isCifMode) suggestion.cif else suggestion.studentName
+                                        selectedStatus = if (suggestion.status == AttendanceStatus.PENDIENTE) AttendanceStatus.PRESENTE else suggestion.status
+                                        expanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
 
                     Text(
                         text = "Estado de asistencia:",
                         style = MaterialTheme.typography.bodyMedium
                     )
 
-                    StatusSelector(
-                        selectedStatus = selectedStatus,
-                        onStatusSelected = { selectedStatus = it }
-                    )
+                    // Solo mostrar estados válidos (excluir Pendiente de la selección manual)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AttendanceStatus.entries.filter { it != AttendanceStatus.PENDIENTE }.forEach { status ->
+                            val isSelected = status == selectedStatus
+                            
+                            val color = when (status) {
+                                AttendanceStatus.PRESENTE -> androidx.compose.ui.graphics.Color(0xFF2E7D32)
+                                AttendanceStatus.AUSENTE -> MaterialTheme.colorScheme.error
+                                AttendanceStatus.TARDE -> androidx.compose.ui.graphics.Color(0xFFEF6C00)
+                                else -> MaterialTheme.colorScheme.outline
+                            }
+
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { selectedStatus = status },
+                                label = { Text(status.displayName) },
+                                modifier = Modifier.weight(1f),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = color,
+                                    selectedLabelColor = androidx.compose.ui.graphics.Color.White,
+                                    selectedLeadingIconColor = androidx.compose.ui.graphics.Color.White
+                                )
+                            )
+                        }
+                    }
 
                     Button(
                         onClick = {
-                            viewModel.registerAttendance(studentName, selectedStatus)
-                            studentName = "" // Limpiar campo
+                            viewModel.registerAttendance(studentInput, selectedStatus ?: AttendanceStatus.PRESENTE, isCifMode)
+                            studentInput = "" 
+                            selectedStatus = AttendanceStatus.PRESENTE
+                            expanded = false
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = studentName.isNotBlank(),
+                        enabled = studentInput.isNotBlank() && attendanceList.any { 
+                            if(isCifMode) it.cif == studentInput else it.studentName.equals(studentInput, ignoreCase = true) 
+                        },
                         contentPadding = PaddingValues(12.dp)
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null)
+                        Icon(Icons.Default.Edit, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Registrar Asistencia")
+                        Text("Actualizar Asistencia")
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Mensaje Dinámico (Confirmación)
+            // Mensajes
             AnimatedVisibility(
                 visible = snackbarMessage != null,
                 enter = fadeIn(),
@@ -108,7 +215,9 @@ fun AttendanceScreen(
                 snackbarMessage?.let { msg ->
                     Card(
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                            containerColor = if (msg.contains("ℹ️") || msg.contains("❌")) 
+                                MaterialTheme.colorScheme.errorContainer 
+                            else MaterialTheme.colorScheme.secondaryContainer
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -118,39 +227,22 @@ fun AttendanceScreen(
                             text = msg,
                             modifier = Modifier.padding(16.dp),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                            color = if (msg.contains("ℹ️") || msg.contains("❌")) 
+                                MaterialTheme.colorScheme.onErrorContainer 
+                            else MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     }
                 }
             }
 
-            // Contador y Filtros
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Lista de Estudiantes",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Surface(
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    shape = MaterialTheme.shapes.small
-                ) {
-                    Text(
-                        text = "Total: ${attendanceList.size}",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                }
-            }
+            // Lista
+            Text(
+                text = "Lista de Estudiantes",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
 
-            // Lista de Estudiantes
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 16.dp),
@@ -162,7 +254,7 @@ fun AttendanceScreen(
                 ) { attendance ->
                     StudentCard(
                         attendance = attendance,
-                        onDelete = { viewModel.removeAttendance(attendance) }
+                        onDelete = null // No permitir eliminar
                     )
                 }
             }
