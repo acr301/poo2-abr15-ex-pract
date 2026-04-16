@@ -254,7 +254,11 @@ fun AttendanceScreen(
                 ) { attendance ->
                     StudentCard(
                         attendance = attendance,
-                        onDelete = null // No permitir eliminar
+                        onClick = {
+                            studentInput = if (isCifMode) attendance.cif else attendance.studentName
+                            selectedStatus = if (attendance.status == AttendanceStatus.PENDIENTE) AttendanceStatus.PRESENTE else attendance.status
+                        },
+                        onDelete = null
                     )
                 }
             }
